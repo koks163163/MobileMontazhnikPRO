@@ -39,16 +39,21 @@ object ApiAuth {
                 val token = json?.optString("token")?.takeIf { it.isNotBlank() && it != "null" }
                     ?: json?.optString("access_token")?.takeIf { it.isNotBlank() && it != "null" }
                 if (token != null) AuthResult(token, "Вход выполнен.")
-                else AuthResult(message = "Сервер ответил без поля token. Формат ответа API нужно уточнить.")
+                else AuthResult(message = "HTTP $code: сервер ответил, но поле token не найдено. Нужно уточнить формат ответа API.")
             } else {
                 val serverMessage = json?.optString("message")?.takeIf { it.isNotBlank() && it != "null" }
                     ?: json?.optString("detail")?.takeIf { it.isNotBlank() && it != "null" }
-                AuthResult(message = serverMessage ?: "Сервер отклонил вход (HTTP $code). Проверьте логин и пароль.")
+                AuthResult(message = serverMessage ?: "Сервер ответил HTTP $code. Это не ошибка подключения.")
             }
-        } catch (_: java.net.SocketTimeoutException) {
-            AuthResult(message = "Сервер не ответил вовремя. Проверьте интернет и повторите попытку.")
-        } catch (_: Exception) {
-            AuthResult(message = "Не удалось связаться с сервером авторизации. Проверьте подключение к интернету.")
+        } catch (e: java.net.UnknownHostException) {
+            AuthResult(message = "Не найден адрес сервера (DNS): ${e.localizedMessage ?: "UnknownHostException"}")
+        } catch (e: javax.net.ssl.SSLException) {
+            AuthResult(message = "Ошибка защищённого соединения TLS: ${e.localizedMessage ?: e.javaClass.simpleName}")
+        } catch (e: java.net.SocketTimeoutException) {
+            AuthResult(message = "Тайм-аут соединения: сервер не ответил за отведённое время.")
+        } catch (e: Exception) {
+            val detail = e.localizedMessage?.take(180) ?: e.javaClass.simpleName
+            AuthResult(message = "Сетевая ошибка (${e.javaClass.simpleName}): $detail")
         } finally {
             connection?.disconnect()
         }
