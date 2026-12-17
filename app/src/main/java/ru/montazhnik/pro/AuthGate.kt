@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +34,24 @@ fun AuthGate() {
     if (sessionToken == null) {
         LoginScreen(onAuthenticated = { sessionToken = it })
     } else {
-        ProApp()
+        SignedInNotice()
+    }
+}
+
+@Composable
+private fun SignedInNotice() {
+    MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
+        Surface(modifier = Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF0B1220)) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Вход подтверждён", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(12.dp))
+                Text("Подключение интерфейса ЕПД и загрузка рабочих данных — следующий этап. Пока реальные данные диагностики не отображаются.")
+            }
+        }
     }
 }
 
@@ -65,7 +80,7 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Логин") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Text)
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
@@ -75,7 +90,7 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                     label = { Text("Пароль") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password)
                 )
                 if (error != null) {
                     Spacer(Modifier.height(12.dp))
@@ -112,7 +127,7 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Данные отправляются только на сервер api.di.rt.ru по HTTPS. Пароль не сохраняется в приложении.",
+                    "Данные отправляются на api.di.rt.ru по HTTPS. Пароль не сохраняется в приложении.",
                     color = androidx.compose.ui.graphics.Color(0xFF9EADC2),
                     style = MaterialTheme.typography.bodySmall
                 )
