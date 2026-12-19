@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,26 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-
-private val macroRegions = listOf(
-    "Центр",
-    "Северо - запад",
-    "Волга",
-    "Юг",
-    "Урал",
-    "Сибирь",
-    "Дальний восток"
-)
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AuthGate() {
     var sessionToken by remember { mutableStateOf<String?>(null) }
-
-    if (sessionToken == null) {
-        LoginScreen(onAuthenticated = { sessionToken = it })
-    } else {
-        SignedInNotice()
-    }
+    if (sessionToken == null) LoginScreen(onAuthenticated = { sessionToken = it })
+    else SignedInNotice()
 }
 
 @Composable
@@ -72,11 +61,25 @@ private fun SignedInNotice() {
 private fun LoginScreen(onAuthenticated: (String) -> Unit) {
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var selectedRegion by remember { mutableStateOf("Волга") }
+    var regions by remember { mutableStateOf<List<Macroregion>>(emptyList()) }
+    var selectedRegion by remember { mutableStateOf<Macroregion?>(null) }
     var regionMenuExpanded by remember { mutableStateOf(false) }
+    var loadingRegions by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val loaded = withContext(Dispatchers.IO) { ApiAuth.loadMacroregions() }
+            regions = loaded
+            selectedRegion = loaded.firstOrNull { it.name.contains("Волга", ignoreCase = true) } ?: loaded.firstOrNull()
+            if (selectedRegion == null) error = "Сервер не вернул доступные макрорегионы."
+        } catch (e: Exception) {
+            error = "Не удалось загрузить макрорегионы: ${e.localizedMessage ?: e.javaClass.simpleName}"
+        } finally {
+            loadingRegions = false
+        }
+    }
 
     MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
         Surface(modifier = Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF0B1220)) {
@@ -110,7 +113,7 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
-                        value = selectedRegion,
+                        value = selectedRegion?.name ?: if (loadingRegions) "Загрузка макрорегионов…" else "Макрорегион недоступен",
                         onValueChange = {},
                         modifier = Modifier.fillMaxWidth().clickable { regionMenuExpanded = true },
                         label = { Text("Макрорегион") },
@@ -123,9 +126,9 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                         onDismissRequest = { regionMenuExpanded = false },
                         modifier = Modifier.fillMaxWidth(0.86f)
                     ) {
-                        macroRegions.forEach { region ->
+                        regions.forEach { region ->
                             DropdownMenuItem(
-                                text = { Text(region) },
+                                text = { Text(region.name) },
                                 onClick = {
                                     selectedRegion = region
                                     regionMenuExpanded = false
@@ -144,16 +147,17 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                     onClick = {
                         if (login.isBlank() || password.isBlank()) {
                             error = "Введите логин и пароль."
+                        } else if (selectedRegion == null) {
+                            error = "Сначала дождитесь загрузки макрорегионов."
                         } else {
                             loading = true
                             error = null
                             val enteredLogin = login.trim()
                             val enteredPassword = password
+                            val regionCode = selectedRegion!!.code
                             Thread {
-                                // Region selection is displayed, but its API identifier/parameter
-                                // must be confirmed from the original client before sending credentials.
-                                val result = ApiAuth.login(enteredLogin, enteredPassword)
-                                mainHandler.post {
+                                val result = ApiAuth.login(enteredLogin, enteredPassword, regionCode)
+                                Handler(Looper.getMainLooper()).post {
                                     loading = false
                                     result.token?.let(onAuthenticated)
                                     if (result.token == null) error = result.message
@@ -161,10 +165,10 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                             }.start()
                         }
                     },
-                    enabled = !loading,
+                    enabled = !loading && !loadingRegions && selectedRegion != null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (loading) CircularProgressIndicator()
+                    if (loading || loadingRegions) CircularProgressIndicator()
                     else Text("Войти")
                 }
                 TextButton(onClick = { password = ""; error = null }, enabled = !loading) {
@@ -172,7 +176,7 @@ private fun LoginScreen(onAuthenticated: (String) -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Пароль не сохраняется. Передача данных выполняется по HTTPS.",
+                    "Макрорегионы загружаются с сервера. Выбранный код передаётся в Di-Macroregion. Пароль не сохраняется.",
                     color = androidx.compose.ui.graphics.Color(0xFF9EADC2),
                     style = MaterialTheme.typography.bodySmall
                 )
