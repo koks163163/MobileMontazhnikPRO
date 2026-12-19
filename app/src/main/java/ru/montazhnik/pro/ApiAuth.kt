@@ -9,7 +9,6 @@ data class AuthResult(val token: String? = null, val message: String)
 
 object ApiAuth {
     private const val LOGIN_URL = "https://api.di.rt.ru/mobile/v1/auth/login/"
-
     private val tokenKeys = setOf("token", "access_token", "accessToken", "auth_token", "authToken")
 
     private fun findToken(value: Any?): String? {
@@ -25,17 +24,32 @@ object ApiAuth {
                 }
                 val nestedKeys = value.keys()
                 while (nestedKeys.hasNext()) {
-                    val nested = value.opt(nestedKeys.next())
-                    findToken(nested)?.let { return it }
+                    findToken(value.opt(nestedKeys.next()))?.let { return it }
                 }
             }
-            is JSONArray -> {
-                for (i in 0 until value.length()) {
-                    findToken(value.opt(i))?.let { return it }
-                }
+            is JSONArray -> for (i in 0 until value.length()) {
+                findToken(value.opt(i))?.let { return it }
             }
         }
         return null
+    }
+
+    private fun textField(obj: JSONObject?, key: String): String? =
+        obj?.optString(key)?.trim()?.takeIf { it.isNotEmpty() && it != "null" && it != "undefined" }
+
+    private fun describeServerMessage(value: Any?): String? {
+        val root = value as? JSONObject ?: return null
+        val data = root.optJSONObject("data")
+        val message = data?.optJSONObject("message") ?: root.optJSONObject("message")
+        val parts = mutableListOf<String>()
+        textField(message, "title")?.let { parts += it }
+        textField(message, "text")?.let { parts += it }
+        textField(message, "status")?.let { parts += "Статус: $it" }
+        textField(message, "type")?.let { parts += "Тип: $it" }
+        textField(data, "status")?.let { parts += "Статус ответа: $it" }
+        textField(root, "error")?.let { parts += "Ошибка: $it" }
+        textField(message, "request_id")?.let { parts += "ID запроса: $it" }
+        return parts.joinToString(". ").takeIf { it.isNotBlank() }
     }
 
     private fun describeShape(value: Any?, depth: Int = 0): String {
@@ -72,31 +86,29 @@ object ApiAuth {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
 
-            val payload = JSONObject()
-                .put("login", login)
-                .put("password", password)
-                .toString()
-
-            connection.outputStream.use { stream ->
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-            }
+            val payload = JSONObject().put("login", login).put("password", password).toString()
+            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
 
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            val json = runCatching { JSONObject(body) }.getOrNull()
-            val parsedValue: Any? = json ?: runCatching { org.json.JSONTokener(body).nextValue() }.getOrNull()
+            val parsed: Any? = runCatching { org.json.JSONTokener(body).nextValue() }.getOrNull()
+            val json = parsed as? JSONObject
 
             if (code in 200..299) {
-                val token = findToken(parsedValue)
+                val token = findToken(parsed)
                 if (token != null) AuthResult(token, "Вход выполнен.")
                 else {
-                    val shape = describeShape(parsedValue).take(500)
-                    AuthResult(message = "HTTP $code: сервер ответил успешно, но токен не найден. Структура ответа (без значений): $shape")
+                    val serverMessage = describeServerMessage(parsed)
+                    AuthResult(message = if (serverMessage != null)
+                        "HTTP $code. Серверное сообщение: $serverMessage"
+                    else
+                        "HTTP $code: токен не найден. Структура ответа: ${describeShape(parsed).take(500)}")
                 }
             } else {
-                val serverMessage = json?.optString("message")?.takeIf { it.isNotBlank() && it != "null" }
-                    ?: json?.optString("detail")?.takeIf { it.isNotBlank() && it != "null" }
+                val serverMessage = describeServerMessage(parsed)
+                    ?: textField(json, "message")
+                    ?: textField(json, "detail")
                 AuthResult(message = serverMessage ?: "Сервер ответил HTTP $code. Это не ошибка TLS или подключения.")
             }
         } catch (e: java.net.UnknownHostException) {
